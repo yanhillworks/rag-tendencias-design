@@ -99,11 +99,12 @@ window.RAG_CONFIG = {
 Faça o commit. Em cerca de 1 minuto o site passa a gerar resumos e a aceitar edições.
 
 ### 6. Evitar que o Supabase pause
-O plano gratuito pausa projetos que ficam uma semana sem atividade no banco.
-1. No GitHub, abra **Settings → Secrets and variables → Actions → New repository secret** e crie:
+O plano gratuito pausa projetos que ficam uma semana sem atividade no banco. Uma tarefa automática do GitHub faz uma leitura simples duas vezes por semana para evitar isso; ela só precisa de dois segredos.
+1. No Supabase, abra **Project Settings → API Keys** e copie a **Publishable key** (começa com `sb_publishable_`). O endereço do projeto é `https://SEU-PROJECT-REF.supabase.co`.
+2. No GitHub, abra o repositório → **Settings → Secrets and variables → Actions → New repository secret** e crie:
    - `SUPABASE_URL` = `https://SEU-PROJECT-REF.supabase.co`
-   - `SUPABASE_ANON_KEY` = a chave **anon public**, que fica em **Project Settings → API** no Supabase.
-2. A tarefa `.github/workflows/manter-supabase-ativo.yml` passa a rodar duas vezes por semana. Para testar, abra **Actions → Manter Supabase ativo → Run workflow**.
+   - `SUPABASE_KEY` = a Publishable key
+3. Para testar, abra **Actions → Manter Supabase ativo → Run workflow**. Em menos de um minuto aparece um visto verde.
 
 ## Estilo da resposta (no lugar da temperatura)
 - O Claude Sonnet 5.5 não aceita o parâmetro de temperatura; a API devolve erro se ele for enviado.
