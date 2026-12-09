@@ -1,0 +1,7 @@
+# Configuração mínima para publicar as funções com a CLI do Supabase.
+# As duas funções são públicas (o site não tem login), por isso verify_jwt = false.
+[functions.responder]
+verify_jwt = false
+
+[functions.chunks]
+verify_jwt = false

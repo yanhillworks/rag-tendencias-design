@@ -1,0 +1,149 @@
+[
+ {
+  "arquivo": "asia26.pdf",
+  "fonte": "Asia Design Prize",
+  "titulo": "Asia Design Trend Report 2026–2027",
+  "ano": 2026,
+  "slug": "asia26"
+ },
+ {
+  "arquivo": "adobe26.pdf",
+  "fonte": "Adobe",
+  "titulo": "Creative Trends 2026",
+  "ano": 2026,
+  "slug": "adobe26"
+ },
+ {
+  "arquivo": "figma-sotd26.pdf",
+  "fonte": "Figma",
+  "titulo": "State of the Designer 2026",
+  "ano": 2026,
+  "slug": "figma-sotd26"
+ },
+ {
+  "arquivo": "adobe25.pdf",
+  "fonte": "Adobe",
+  "titulo": "Creative Trends 2025",
+  "ano": 2025,
+  "slug": "adobe25"
+ },
+ {
+  "arquivo": "figma-sotd25.pdf",
+  "fonte": "Figma",
+  "titulo": "State of the Designer 2025",
+  "ano": 2025,
+  "slug": "figma-sotd25"
+ },
+ {
+  "arquivo": "adobe24.pdf",
+  "fonte": "Adobe",
+  "titulo": "Creative Trends 2024",
+  "ano": 2024,
+  "slug": "adobe24"
+ },
+ {
+  "arquivo": "figma-ia24.pdf",
+  "fonte": "Figma",
+  "titulo": "Expectativa, experimentação e IA: relatório de tendências de design",
+  "ano": 2024,
+  "slug": "figma-ia24"
+ },
+ {
+  "arquivo": "adobe23.pdf",
+  "fonte": "Adobe",
+  "titulo": "Creative Trends 2023",
+  "ano": 2023,
+  "slug": "adobe23"
+ },
+ {
+  "arquivo": "figma-sotd23.pdf",
+  "fonte": "Figma",
+  "titulo": "State of the Designer 2023",
+  "ano": 2023,
+  "slug": "figma-sotd23"
+ },
+ {
+  "arquivo": "adobe21.pdf",
+  "fonte": "Adobe",
+  "titulo": "Creative Trends 2021",
+  "ano": 2021,
+  "slug": "adobe21"
+ },
+ {
+  "arquivo": "designlab26.pdf",
+  "fonte": "Designlab",
+  "titulo": "AI in UX and Product Design 2026 Survey Report",
+  "ano": 2026,
+  "slug": "designlab26"
+ },
+ {
+  "arquivo": "figma-ai26.pdf",
+  "fonte": "Figma",
+  "titulo": "2026 AI Report",
+  "ano": 2026,
+  "slug": "figma-ai26"
+ },
+ {
+  "arquivo": "zeroheight-ai26.pdf",
+  "fonte": "zeroheight",
+  "titulo": "State of AI in Design Systems 2026",
+  "ano": 2026,
+  "slug": "zeroheight-ai26"
+ },
+ {
+  "arquivo": "dentsu21.pdf",
+  "fonte": "dentsu",
+  "titulo": "Brave New Normal: Creative Trends 2021",
+  "ano": 2021,
+  "slug": "dentsu21"
+ },
+ {
+  "arquivo": "dentsu22.pdf",
+  "fonte": "dentsu",
+  "titulo": "New Worlds Order: Creative Trends 2022",
+  "ano": 2022,
+  "slug": "dentsu22"
+ },
+ {
+  "arquivo": "dentsu24.pdf",
+  "fonte": "dentsu",
+  "titulo": "Creative Trends 2024: The Futures Less Traveled",
+  "ano": 2024,
+  "slug": "dentsu24"
+ },
+ {
+  "arquivo": "monotype22.pdf",
+  "fonte": "Monotype",
+  "titulo": "Type Trends 2022",
+  "ano": 2022,
+  "slug": "monotype22"
+ },
+ {
+  "arquivo": "monotype23.pdf",
+  "fonte": "Monotype",
+  "titulo": "Type Trends 2023",
+  "ano": 2023,
+  "slug": "monotype23"
+ },
+ {
+  "arquivo": "monotype24.pdf",
+  "fonte": "Monotype",
+  "titulo": "Type Trends 2024",
+  "ano": 2024,
+  "slug": "monotype24"
+ },
+ {
+  "arquivo": "monotype25.pdf",
+  "fonte": "Monotype",
+  "titulo": "Re:Vision – Type Trends 2025",
+  "ano": 2025,
+  "slug": "monotype25"
+ },
+ {
+  "arquivo": "designbetter26.pdf",
+  "fonte": "Design Better",
+  "titulo": "The Design Report 2026",
+  "ano": 2026,
+  "slug": "designbetter26"
+ }
+]

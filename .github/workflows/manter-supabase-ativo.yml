@@ -1,0 +1,20 @@
+# O plano gratuito do Supabase pausa projetos sem atividade no banco por 7 dias.
+# Esta tarefa faz uma leitura simples na tabela "ping" toda segunda e quinta, para o projeto não pausar.
+# Precisa dos segredos SUPABASE_URL e SUPABASE_ANON_KEY em Settings > Secrets and variables > Actions.
+name: Manter Supabase ativo
+on:
+  schedule:
+    - cron: "17 12 * * 1,4"
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ler a tabela ping
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          curl --fail --silent --show-error \
+            "$SUPABASE_URL/rest/v1/ping?select=id" \
+            -H "apikey: $SUPABASE_ANON_KEY" -H "Authorization: Bearer $SUPABASE_ANON_KEY"
