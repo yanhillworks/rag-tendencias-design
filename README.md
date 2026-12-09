@@ -70,19 +70,24 @@ Cada pergunta custa cerca de 2 a 3 centavos de dólar. O site mostra o consumo d
 4. Gere o token e copie. Ele aparece uma vez só.
 
 ### 4. Supabase
-1. Crie um projeto em <https://supabase.com> (plano Free).
-2. Em **SQL Editor**, cole e rode o conteúdo de `supabase/ping.sql`.
-3. Instale a CLI do Supabase (<https://supabase.com/docs/guides/cli>) e, na pasta do repositório, rode:
-   ```
-   supabase login
-   supabase link --project-ref SEU-PROJECT-REF
-   supabase secrets set ANTHROPIC_API_KEY=SUA-CHAVE
-   supabase secrets set GITHUB_TOKEN=SEU-TOKEN GITHUB_REPO=yanhillworks/rag-tendencias-design
-   supabase secrets set SITE_ORIGIN=https://yanhillworks.github.io
-   supabase functions deploy responder --no-verify-jwt
-   supabase functions deploy chunks --no-verify-jwt
-   ```
-   O **Project ref** é o código que aparece no endereço do projeto: `https://supabase.com/dashboard/project/SEU-PROJECT-REF`.
+Tudo pelo navegador, sem instalar nada.
+
+1. **Criar o projeto:** entre em <https://supabase.com>, clique em **New project**, dê um nome, crie uma senha do banco (guarde-a) e escolha a região **South America (São Paulo)**. Plano **Free**.
+2. **Tabela de atividade:** no menu lateral, abra **SQL Editor**, cole o conteúdo de [`supabase/ping.sql`](supabase/ping.sql) e clique em **Run**.
+3. **Segredos:** abra **Edge Functions → Secrets** e adicione:
+   - `ANTHROPIC_API_KEY` = a chave do Claude (etapa 2)
+   - `GITHUB_TOKEN` = o token do GitHub (etapa 3)
+   - `GITHUB_REPO` = `yanhillworks/rag-tendencias-design`
+   - `SITE_ORIGIN` = `https://yanhillworks.github.io`
+4. **Função `responder`:**
+   - Em **Edge Functions → Functions**, clique em **Deploy a new function → Via Editor**.
+   - Apague o código de exemplo e cole todo o conteúdo de [`supabase/functions/responder/index.ts`](supabase/functions/responder/index.ts). No GitHub, use o botão **Copy raw file**.
+   - Dê o nome **`responder`**, exatamente assim, e clique em **Deploy**.
+5. **Função `chunks`:** faça o mesmo com [`supabase/functions/chunks/index.ts`](supabase/functions/chunks/index.ts) e o nome **`chunks`**.
+6. **Desligar a verificação de JWT:** abra cada uma das duas funções, vá em **Details** e desligue **Verify JWT** (ou **Enforce JWT Verification**). Depois clique em **Save**. O site não tem login, então essa verificação bloquearia todos os pedidos.
+7. **Anotar o Project ref:** é o código que aparece no endereço do projeto, `https://supabase.com/dashboard/project/SEU-PROJECT-REF`. Ele vai na etapa 5.
+
+Se preferir a linha de comando, também funciona: `supabase functions deploy responder --no-verify-jwt` (e o mesmo para `chunks`), com os segredos definidos por `supabase secrets set`.
 
 ### 5. Ligar o site às funções
 Edite `docs/config.js`:
