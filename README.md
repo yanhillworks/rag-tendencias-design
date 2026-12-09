@@ -110,7 +110,7 @@ O plano gratuito pausa projetos que ficam uma semana sem atividade no banco. Uma
 - O Claude Sonnet 5.5 não aceita o parâmetro de temperatura; a API devolve erro se ele for enviado.
 - As respostas usam sempre o estilo **fiel aos trechos**: ficam o mais perto possível do que os relatórios dizem, sem tirar conclusões que eles não afirmem.
 - A função `responder` também conhece os estilos `equilibrado` e `interpretativo`. As instruções de cada estilo ficam em `ESTILOS`, em `supabase/functions/responder/index.ts`. Para usar outro estilo, troque `const ESTILO="fiel"` em `docs/index.html`.
-- **Gerar de novo** refaz a resposta. Embaixo dele aparece quanto a resposta custou.
+- Embaixo das abas de ano aparece quanto cada resposta custou.
 - Para trocar o modelo, configure o segredo `CLAUDE_MODEL`, por exemplo `claude-opus-5-5`, e atualize os preços em `PRECO` no `docs/index.html`.
 
 ## Adicionar ou trocar relatórios
