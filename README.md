@@ -106,6 +106,11 @@ O plano gratuito pausa projetos que ficam uma semana sem atividade no banco. Uma
    - `SUPABASE_KEY` = a Publishable key
 3. Para testar, abra **Actions → Manter Supabase ativo → Run workflow**. Em menos de um minuto aparece um visto verde.
 
+## Regras de escrita das respostas
+- O jeito de escrever as respostas (subtítulo no Resumo, intertítulos por subtema em cada ano, blocos de dados, parágrafos curtos) fica em [`docs/regras-resposta.md`](docs/regras-resposta.md).
+- A função `responder` lê esse arquivo a cada pergunta, com cache de 1 minuto. Para mudar as regras, basta editar o arquivo e fazer o commit, sem republicar a função.
+- Se o arquivo não puder ser lido, a função usa uma versão mínima das regras.
+
 ## Estilo da resposta
 - O Claude Sonnet 5.5 não aceita o parâmetro de temperatura; a API devolve erro se ele for enviado.
 - As respostas usam sempre o estilo **fiel aos trechos**: ficam o mais perto possível do que os relatórios dizem, sem tirar conclusões que eles não afirmem.

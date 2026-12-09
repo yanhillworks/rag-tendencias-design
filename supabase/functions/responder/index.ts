@@ -5,6 +5,8 @@
 //   CLAUDE_MODEL         modelo que escreve a resposta (padrão: claude-sonnet-5-5)
 //   CLAUDE_MODEL_RAPIDO  modelo que reescreve a pergunta em consultas de busca (padrão: claude-haiku-5-5)
 //   SITE_ORIGIN          opcional, ex.: https://yanhillworks.github.io
+//   REGRAS_URL           opcional: endereço do arquivo com as regras de escrita
+//                        (padrão: docs/regras-resposta.md publicado no GitHub Pages)
 //
 // Ações (POST com JSON):
 //   {acao:"status"}                                   -> {ok:true|false, modelo}
@@ -45,6 +47,26 @@ const MODELO_RAPIDO = Deno.env.get("CLAUDE_MODEL_RAPIDO") || "claude-haiku-5-5";
 // O plano gratuito do Supabase encerra a função em 150 s; paramos antes para devolver um erro claro.
 const LIMITE_MS = 140_000;
 const API = Deno.env.get("ANTHROPIC_BASE_URL") || "https://api.anthropic.com";
+const REGRAS_URL = Deno.env.get("REGRAS_URL") || "https://yanhillworks.github.io/rag-tendencias-design/regras-resposta.md";
+
+// Regras de escrita: lidas do arquivo docs/regras-resposta.md do site (guardadas por 1 minuto).
+// Assim, mudar o estilo das respostas é só editar esse arquivo no GitHub.
+// Se o arquivo não puder ser lido, vale esta versão mínima.
+const REGRAS_RESERVA = `- Cite cada informação com o número do trecho entre colchetes, ex.: [3].
+- Resumo: um subtítulo (linha começando com "## ") com os recortes principais do tema e um parágrafo de 3 a 5 frases.
+- Cada ano: blocos com intertítulos curtos e específicos (linhas começando com "## "), parágrafos de 1 a 2 frases, sem começar pelo ano.`;
+let regrasCache = { texto: "", em: 0 };
+async function regras(): Promise<string> {
+  if (regrasCache.texto && Date.now() - regrasCache.em < 60_000) return regrasCache.texto;
+  try {
+    const r = await fetch(REGRAS_URL, { signal: AbortSignal.timeout(5000) });
+    if (r.ok) {
+      const t = (await r.text()).slice(0, 20_000).trim();
+      if (t) { regrasCache = { texto: t, em: Date.now() }; return t; }
+    }
+  } catch { /* usa a reserva */ }
+  return regrasCache.texto || REGRAS_RESERVA;
+}
 
 class Erro extends Error {
   constructor(public codigo: string, mensagem: string, public status = 502) { super(mensagem); }
@@ -111,7 +133,7 @@ Devolva só JSON, sem nenhum outro texto: {"consultas":["...","...","..."]} com 
 Tema: ${q}`;
 }
 
-function promptResposta(q: string, trechos: { n: number; ano: number; origem: string; texto: string }[], anos: number[], estilo: string) {
+function promptResposta(q: string, trechos: { n: number; ano: number; origem: string; texto: string }[], anos: number[], estilo: string, regrasEscrita: string) {
   const blocos = trechos.map((t) => `<trecho n="${t.n}" ano="${t.ano}" origem="${t.origem}">\n${t.texto}\n</trecho>`).join("\n\n");
   const formato = `{"resumo":"...","anos":{${anos.map((a) => `"${a}":"..."`).join(",")}}}`;
   return `Você ajuda designers a entender como as tendências de design evoluíram entre ${Math.min(...anos)} e ${Math.max(...anos)}, usando SOMENTE os trechos de relatórios abaixo. Não use conhecimento próprio.
@@ -124,13 +146,17 @@ ${blocos}
 
 Devolva só JSON, sem nenhum outro texto antes ou depois, neste formato:
 ${formato}
+Dentro das strings do JSON, use \\n para quebrar linha e \\n\\n entre parágrafos e antes de cada intertítulo.
 
-Regras:
-- "resumo": de 3 a 5 frases sobre como o tema aparece e evolui ao longo dos anos, citando os trechos com o número entre colchetes, ex.: [3].
-- Cada ano: de 2 a 4 frases sobre o que os relatórios daquele ano dizem do tema, usando só os trechos daquele ano e citando [n].
+Regras obrigatórias:
+- Use SOMENTE os trechos. Cada ano usa só os trechos daquele ano.
 - Se os trechos de um ano não tratam do tema, escreva só: "Os relatórios de ANO não tratam deste tema." (troque ANO pelo ano).
 ${ESTILOS[estilo] || ESTILOS.fiel}
-- Português do Brasil, sem títulos, sem markdown.`;
+
+Regras de escrita:
+<regras>
+${regrasEscrita}
+</regras>`;
 }
 
 Deno.serve(async (req) => {
@@ -161,7 +187,7 @@ Deno.serve(async (req) => {
       }));
       if (!anos.length || !trechos.length) return json({ erro: "Sem trechos para responder." }, 400);
       // "between_tools" = sem pensamento prévio (não há ferramentas), para responder mais rápido.
-      const r = await claude(MODELO, promptResposta(q, trechos, anos, estilo), 3000, "low", { type: "between_tools" });
+      const r = await claude(MODELO, promptResposta(q, trechos, anos, estilo, await regras()), 6000, "low", { type: "between_tools" });
       const d = lerJson(r.texto);
       const anosOut: Record<string, string> = {};
       for (const a of anos) anosOut[a] = texto(d?.anos?.[a] ?? d?.anos?.[String(a)], 4000);
