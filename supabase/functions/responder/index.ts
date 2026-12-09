@@ -11,8 +11,11 @@
 // Ações (POST com JSON):
 //   {acao:"status"}                                   -> {ok:true|false, modelo}
 //   {acao:"consultas", q}                             -> {consultas:[...]}
-//   {acao:"resposta", q, trechos:[{n,ano,origem,texto}], anos:[2026,...], estilo:"fiel"|"equilibrado"|"interpretativo" (padrão: fiel)}
-//                                                     -> {resumo, anos:{"2026": "...", ...}, uso:{entrada, saida}}
+//   {acao:"secao", q, secao:"resumo"|"2026"|..., trechos:[{n,ano,origem,texto}], anos:[2026,...], estilo:"fiel" (padrão)}
+//                                                     -> {texto, uso:{entrada, saida}}
+//       Escreve uma seção por vez: o site pede o Resumo logo depois da busca e cada ano só quando a aba é aberta.
+//       No Resumo vão os trechos de todos os anos; num ano, só os trechos daquele ano.
+//   {acao:"resposta", ...}                            -> {resumo, anos:{...}, uso}  (versão antiga: tudo de uma vez)
 // ---------- CORS e limite de pedidos (igual nas duas funções) ----------
 // Cabeçalhos CORS: o site no GitHub Pages chama estas funções de outro domínio.
 // SITE_ORIGIN = "https://yanhillworks.github.io" restringe quem pode chamar; vazio = qualquer origem.
@@ -159,6 +162,41 @@ ${regrasEscrita}
 </regras>`;
 }
 
+function promptSecao(q: string, trechos: { n: number; ano: number; origem: string; texto: string }[], anos: number[], secao: string, estilo: string, regrasEscrita: string) {
+  const blocos = trechos.map((t) => `<trecho n="${t.n}" ano="${t.ano}" origem="${t.origem}">\n${t.texto}\n</trecho>`).join("\n\n");
+  const resumo = secao === "resumo";
+  const tarefa = resumo
+    ? `Escreva só o RESUMO: o panorama do tema ao longo de todos os anos (${Math.min(...anos)} a ${Math.max(...anos)}). Siga a parte "Resumo" das regras de escrita.`
+    : `Escreva só o texto do ano ${secao}. Siga a parte "Texto de cada ano" das regras de escrita.`;
+  return `Você ajuda designers a entender como as tendências de design evoluíram entre ${Math.min(...anos)} e ${Math.max(...anos)}, usando SOMENTE os trechos de relatórios abaixo. Não use conhecimento próprio.
+
+Tema pesquisado: ${q}
+
+<trechos>
+${blocos}
+</trechos>
+
+Tarefa: ${tarefa}
+Devolva só o texto da seção, sem título da seção, sem JSON e sem nenhum comentário antes ou depois. Deixe uma linha em branco entre os parágrafos e antes de cada intertítulo.
+
+Regras obrigatórias:
+- Use SOMENTE os trechos.${resumo ? "" : ` Use só os trechos de ${secao}.`}
+${resumo ? "" : `- Se os trechos de ${secao} não tratam do tema, escreva só: "Os relatórios de ${secao} não tratam deste tema."\n`}${ESTILOS[estilo] || ESTILOS.fiel}
+
+Regras de escrita:
+<regras>
+${regrasEscrita}
+</regras>`;
+}
+
+// Tira cercas de código e um título solto ("Resumo", "2026") que o modelo às vezes põe na primeira linha.
+function limpaSecao(t: string, secao: string): string {
+  let s = t.trim().replace(/^```[a-z]*\s*/i, "").replace(/\s*```$/, "").trim();
+  const titulo = new RegExp(`^(#{1,4}\\s*)?(${secao === "resumo" ? "resumo" : secao})\\s*:?\\s*\\n`, "i");
+  s = s.replace(titulo, "").trim();
+  return s;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   if (req.method !== "POST") return json({ erro: "use POST" }, 405);
@@ -177,6 +215,21 @@ Deno.serve(async (req) => {
       const d = lerJson(r.texto);
       const lista = Array.isArray(d?.consultas) ? d.consultas.filter((c: unknown) => typeof c === "string" && c.trim()).slice(0, 3) : [];
       return json({ consultas: lista.map((c: string) => c.slice(0, 200)) });
+    }
+
+    if (corpo.acao === "secao") {
+      const estilo = ["fiel", "equilibrado", "interpretativo"].includes(String(corpo.estilo)) ? String(corpo.estilo) : "fiel";
+      const anos = (Array.isArray(corpo.anos) ? corpo.anos : []).map(Number).filter((a) => a >= 2000 && a <= 2100).slice(0, 10);
+      const secao = String(corpo.secao || "resumo");
+      if (secao !== "resumo" && !anos.includes(Number(secao))) return json({ erro: "Seção desconhecida." }, 400);
+      let trechos = (Array.isArray(corpo.trechos) ? corpo.trechos : []).slice(0, 40).map((t: Record<string, unknown>) => ({
+        n: Number(t.n) || 0, ano: Number(t.ano) || 0, origem: texto(t.origem, 200).replace(/"/g, "'"), texto: texto(t.texto, 4000),
+      }));
+      if (secao !== "resumo") trechos = trechos.filter((t) => t.ano === Number(secao));
+      if (!anos.length || !trechos.length) return json({ erro: "Sem trechos para responder." }, 400);
+      const r = await claude(MODELO, promptSecao(q, trechos, anos, secao, estilo, await regras()), secao === "resumo" ? 1500 : 3000, "low", { type: "between_tools" });
+      return json({ texto: texto(limpaSecao(r.texto, secao), 6000), secao, modelo: MODELO,
+        uso: { entrada: r.uso.input_tokens || 0, saida: r.uso.output_tokens || 0 } });
     }
 
     if (corpo.acao === "resposta") {

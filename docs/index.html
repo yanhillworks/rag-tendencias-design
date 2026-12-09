@@ -303,7 +303,7 @@ const tok=s=>(s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g,"").match(/[a
 
 let CH=[],TOK=[],DF=new Map(),AVG=1,pronto=null;
 let DADOS=null,BASE=[],BASEPOS=new Map(),OV=new Map();
-let estado={q:"",aba:"Resumo",por:{},textos:null,modo:""};
+let estado={q:"",aba:"Resumo",por:{},textos:null,modo:"",gerando:new Set(),erros:{},uso:{entrada:0,saida:0},dica:""};
 
 /* ---------- dados e busca (BM25 + RRF, por ano) ---------- */
 pronto=fetch("dados.json").then(r=>{if(!r.ok)throw 0;return r.json();}).then(d=>{
@@ -405,16 +405,17 @@ function render(){
   $("sw").innerHTML=ABAS.map(a=>`<button type="button" role="tab" aria-selected="${a===aba}" data-a="${a}">${a}</button>`).join("");
   let corpo;
   if(modo==="carregando")corpo=`<p class="muted">Buscando nos relatórios…</p>`;
-  else if(modo==="gerando")corpo=`<p class="muted">O Claude está escrevendo a resposta… Os trechos já estão ao lado.</p>`;
   else if(modo==="erro")corpo=`<p class="muted">${esc(estado.erro)}</p>`;
-  else if(textos){const t=aba==="Resumo"?textos.resumo:(textos.anos||{})[aba];corpo=fmt(t||"Sem texto para este período.");}
-  else corpo=`<p class="muted">${aba==="Resumo"?(!FUN?"Configure o endereço das funções em config.js para gerar o resumo. Por enquanto, veja os trechos de cada ano.":"O Claude não está disponível agora, então não há resumo. Veja nas abas de cada ano os trechos mais relevantes."):"Trechos mais relevantes de "+aba+" ao lado."}</p>`;
+  else if(textos&&textos[aba]!=null)corpo=fmt(textos[aba]||"Sem texto para este período.");
+  else if(textos&&estado.gerando.has(aba))corpo=`<p class="muted">Escrevendo texto...</p>`;
+  else if(textos&&estado.erros[aba])corpo=`<p class="muted">${esc(estado.erros[aba])} Clique na aba ${esc(aba)} para tentar de novo.</p>`;
+  else corpo=`<p class="muted">${aba==="Resumo"?(!FUN?"Configure o endereço das funções em config.js para gerar o resumo. Por enquanto, veja os trechos de cada ano.":"A escrita de textos não está disponível agora, então não há resumo. Veja nas abas de cada ano os trechos mais relevantes."):"Trechos mais relevantes de "+aba+" ao lado."}</p>`;
   $("txt").innerHTML=`<h2>${esc(aba)}</h2>${corpo}`;
   // fontes da aba
   let ids=[];
   if(modo!=="carregando"){
     if(aba==="Resumo"){
-      const cit=textos?[...new Set([...(textos.resumo||"").matchAll(/\[(\d+)\]/g)].map(m=>+m[1]))]:[];
+      const cit=textos?[...new Set([...(textos.Resumo||"").matchAll(/\[(\d+)\]/g)].map(m=>+m[1]))]:[];
       const todos=ANOS.flatMap(a=>por[a]||[]);
       ids=cit.length?cit.map(n=>todos.find(i=>CH[i]._n===n)).filter(i=>i!==undefined):ANOS.map(a=>(por[a]||[])[0]).filter(i=>i!==undefined);
     }else ids=por[+aba]||[];
@@ -434,7 +435,7 @@ function fmt(t){
 
 async function pesquisar(q){
   q=q.trim();if(!q)return;
-  estado={q,aba:"Resumo",por:{},textos:null,modo:"carregando"};
+  estado={q,aba:"Resumo",por:{},textos:null,modo:"carregando",gerando:new Set(),erros:{},uso:{entrada:0,saida:0},dica:""};
   $("q2").value=q;ajustaQ2();$("inicio").hidden=true;$("ger").hidden=true;$("navc").removeAttribute("aria-current");$("res").hidden=false;window.scrollTo(0,0);render();
   try{await pronto;}catch(_){estado.modo="erro";estado.erro="Não foi possível carregar os relatórios. Recarregue a página.";render();return;}
   await Promise.race([statusP,new Promise(r=>setTimeout(r,9000))]);
@@ -444,22 +445,46 @@ async function pesquisar(q){
   if(estado.q!==q)return;
   const por=busca.por;
   const NOME_MODO={palavras:"palavras (BM25)",significado:"significado (embeddings)",hibrida:"híbrida (palavras + embeddings)"};
-  $("tdica").textContent=(busca.aviso?busca.aviso+" ":"")+`Busca: ${NOME_MODO[busca.modo]}.`;
+  estado.dica=(busca.aviso?busca.aviso+" ":"")+`Busca: ${NOME_MODO[busca.modo]}.`;$("tdica").textContent=estado.dica;
   let n=0;ANOS.forEach(a=>por[a].forEach(i=>CH[i]._n=++n));
-  estado.por=por;
-  if(!llm.ok){estado.modo="";render();return;}
-  estado.modo="gerando";render();
+  estado.por=por;estado.modo="";
+  if(!llm.ok){render();return;}
+  // A busca já foi feita para todos os anos. O texto é escrito por partes:
+  // o Resumo agora, e cada ano só quando a aba dele for aberta (o texto fica guardado).
+  estado.textos={};
+  gerar("Resumo");
+}
+function abreAba(a){
+  estado.aba=a;
+  if(estado.textos&&estado.textos[a]==null&&!estado.gerando.has(a))gerar(a);else render();
+}
+async function gerar(sec){
+  const st=estado;
+  if(!st.textos||st.textos[sec]!=null||st.gerando.has(sec))return;
+  const ano=sec==="Resumo"?null:+sec;
+  const tr=trechos(st.por).filter(t=>ano===null||t.ano===ano);
+  if(!tr.length){st.textos[sec]=ano===null?"Nenhum trecho encontrado para este tema.":`Os relatórios de ${ano} não tratam deste tema.`;if(estado===st)render();return;}
+  st.gerando.add(sec);delete st.erros[sec];if(estado===st)render();
   try{
-    const r=await chama("responder",{acao:"resposta",q,anos:ANOS,estilo:ESTILO,trechos:trechos(por)});
-    if(r.uso){const custo=(r.uso.entrada*PRECO.entrada+r.uso.saida*PRECO.saida)/1e6;
-      $("tdica").textContent=(busca.aviso?busca.aviso+" ":"")+`Busca: ${NOME_MODO[busca.modo]}. Esta resposta usou ${r.uso.entrada.toLocaleString("pt-BR")} tokens de entrada e ${r.uso.saida.toLocaleString("pt-BR")} de saída (cerca de US$ ${custo.toLocaleString("pt-BR",{minimumFractionDigits:3,maximumFractionDigits:3})}).`;}
-    if(estado.q!==q)return;
-    estado.textos={resumo:String(r&&r.resumo||""),anos:(r&&r.anos)||{}};estado.modo="";
+    const r=await chama("responder",{acao:"secao",q:st.q,secao:ano===null?"resumo":String(ano),anos:ANOS,estilo:ESTILO,trechos:tr});
+    st.textos[sec]=String(r.texto||"");somaUso(st,r.uso);
   }catch(e){
-    if(estado.q!==q)return;
-    {estado.modo="erro";estado.erro=e.message||"Não consegui gerar o texto agora. Tente pesquisar de novo.";}
+    // Função "responder" ainda na versão antiga no Supabase: pede tudo de uma vez, como antes.
+    if(e.status===400&&/ação desconhecida/.test(e.message||"")){
+      try{
+        const r=await chama("responder",{acao:"resposta",q:st.q,anos:ANOS,estilo:ESTILO,trechos:trechos(st.por)});
+        st.textos.Resumo=String(r.resumo||"");ANOS.forEach(a=>{st.textos[a]=String((r.anos||{})[a]||"");});somaUso(st,r.uso);
+      }catch(e2){st.erros[sec]=e2.message||"Não consegui escrever o texto agora.";}
+    }else st.erros[sec]=e.message||"Não consegui escrever o texto agora.";
   }
-  render();
+  st.gerando.delete(sec);
+  if(estado===st)render();
+}
+function somaUso(st,uso){
+  if(!uso)return;
+  st.uso.entrada+=uso.entrada||0;st.uso.saida+=uso.saida||0;
+  const custo=(st.uso.entrada*PRECO.entrada+st.uso.saida*PRECO.saida)/1e6;
+  if(estado===st)$("tdica").textContent=st.dica+` Até agora, os textos deste tema usaram ${st.uso.entrada.toLocaleString("pt-BR")} tokens de entrada e ${st.uso.saida.toLocaleString("pt-BR")} de saída (cerca de US$ ${custo.toLocaleString("pt-BR",{minimumFractionDigits:3,maximumFractionDigits:3})}).`;
 }
 
 /* ---------- PDF do relatório, aberto na página citada ---------- */
@@ -728,8 +753,8 @@ $("f2").addEventListener("submit",e=>{e.preventDefault();if($("q2").value.trim()
 $("f2").addEventListener("click",e=>{if(e.target===$("f2"))$("q2").focus();});
 $("q2").addEventListener("input",ajustaQ2);
 $("home").addEventListener("click",irInicio);
-$("sw").addEventListener("click",e=>{const b=e.target.closest("button");if(b){estado.aba=b.dataset.a;render();b&&$("sw").querySelector(`[data-a="${b.dataset.a}"]`).focus();}});
-$("sw").addEventListener("keydown",e=>{if(e.key!=="ArrowRight"&&e.key!=="ArrowLeft")return;const k=ABAS.indexOf(estado.aba)+(e.key==="ArrowRight"?1:-1);if(k<0||k>=ABAS.length)return;estado.aba=ABAS[k];render();$("sw").querySelector(`[data-a="${estado.aba}"]`).focus();});
+$("sw").addEventListener("click",e=>{const b=e.target.closest("button");if(b){abreAba(b.dataset.a);b&&$("sw").querySelector(`[data-a="${b.dataset.a}"]`).focus();}});
+$("sw").addEventListener("keydown",e=>{if(e.key!=="ArrowRight"&&e.key!=="ArrowLeft")return;const k=ABAS.indexOf(estado.aba)+(e.key==="ArrowRight"?1:-1);if(k<0||k>=ABAS.length)return;abreAba(ABAS[k]);$("sw").querySelector(`[data-a="${estado.aba}"]`).focus();});
 $("lista").addEventListener("click",e=>{
   const t=e.target.closest(".thumb");if(t){abrir(+t.dataset.i);return;}
   const v=e.target.closest(".ver");if(v){const p=v.nextElementSibling;p.hidden=!p.hidden;v.setAttribute("aria-expanded",String(!p.hidden));v.textContent=p.hidden?"Ver trecho":"Ocultar trecho";}
@@ -739,7 +764,7 @@ $("bEmb").addEventListener("click",()=>embSincroniza(null,true));
 function mostraModo(){$("modo").innerHTML=MODOS.map(([v,t])=>`<button type="button" role="radio" aria-checked="${v===MODO}" data-v="${v}">${t}</button>`).join("");}
 mostraModo();
 $("modo").addEventListener("click",e=>{const b=e.target.closest("button");if(!b||b.dataset.v===MODO)return;MODO=b.dataset.v;try{localStorage.setItem("rag-modo",MODO);}catch(_){}mostraModo();if(estado.q)pesquisar(estado.q);});
-statusP.then(()=>{if(FUN&&!llm.ok)$("tdica").textContent="O Claude não está disponível agora.";});
+statusP.then(()=>{if(FUN&&!llm.ok)$("tdica").textContent="A escrita de textos não está disponível agora.";});
 $("gq").addEventListener("input",()=>{ED.q=$("gq").value;renderGer();});
 $("gdoc").addEventListener("change",()=>{ED.doc=$("gdoc").value;renderGer();});
 $("gano").addEventListener("change",()=>{ED.ano=$("gano").value;renderGer();});
