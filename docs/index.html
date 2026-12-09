@@ -73,10 +73,6 @@ button,input{font:inherit;color:inherit}
 .sw button:first-child{flex:0 0 auto}
 .sw button[aria-selected=true]::after,.sw button:has(+ [aria-selected=true])::after{display:none}
 .temp{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;font-size:16px;max-width:744px}
-.est{display:flex;border:1px solid var(--inv);border-radius:102px;padding:2px}
-.temp .est button{border:0;background:none;border-radius:102px;padding:0 14px;height:34px;font-size:15px;cursor:pointer;color:var(--sec);white-space:nowrap}
-@media(max-width:600px){.est{flex:1 1 100%}.temp .est button{flex:1;padding:0 6px;font-size:14px}}
-.temp .est button[aria-checked=true]{background:var(--inv);color:#fff}
 .temp button{height:40px;padding:0 16px;border:1px solid var(--inv);border-radius:102px;background:#fff;cursor:pointer;font-size:16px}
 .temp button:disabled{opacity:.35;cursor:default}
 .tdica{flex-basis:100%;color:var(--sec);font-size:14px}
@@ -112,8 +108,6 @@ button,input{font:inherit;color:inherit}
     </form>
     <div class="sw" id="sw" role="tablist" aria-label="Período"></div>
     <div class="temp" id="temp">
-      <span id="estl">Estilo da resposta</span>
-      <div class="est" id="est" role="radiogroup" aria-labelledby="estl"></div>
       <button type="button" id="regen">Gerar de novo</button>
       <span class="tdica" id="tdica"></span>
     </div>
@@ -345,8 +339,7 @@ async function chama(nome,corpo,metodo){
 }
 let llm={ok:false,modelo:""};
 const statusP=FUN?chama("responder",{acao:"status"}).then(d=>{llm={ok:!!d.ok,modelo:d.modelo||""};}).catch(()=>{}):Promise.resolve();
-const ESTILOS=[["fiel","Fiel aos trechos"],["equilibrado","Equilibrado"],["interpretativo","Interpretativo"]];
-let ESTILO="equilibrado";try{const e=localStorage.getItem("rag-estilo");if(ESTILOS.some(x=>x[0]===e))ESTILO=e;}catch(_){}
+const ESTILO="fiel";  // as respostas ficam sempre o mais perto possível do que os trechos dizem
 const PRECO={entrada:2,saida:10};  // US$ por milhão de tokens no Claude Sonnet 5.5
 const espera=ms=>new Promise(r=>setTimeout(r,ms));
 
@@ -660,13 +653,8 @@ $("lista").addEventListener("click",e=>{
   const v=e.target.closest(".ver");if(v){const p=v.nextElementSibling;p.hidden=!p.hidden;v.setAttribute("aria-expanded",String(!p.hidden));v.textContent=p.hidden?"Ver trecho":"Ocultar trecho";}
 });
 $("navc").addEventListener("click",abrirGer);
-const DICAS={fiel:"Fiel aos trechos: quase uma paráfrase do que os relatórios dizem.",equilibrado:"Equilibrado: resume com outras palavras e aponta relações claras entre os trechos.",interpretativo:"Interpretativo: conecta relatórios e anos e propõe leituras, sempre citando os trechos."};
-function mostraEstilo(){$("est").innerHTML=ESTILOS.map(([v,t])=>`<button type="button" role="radio" aria-checked="${v===ESTILO}" data-v="${v}">${t}</button>`).join("");
-  $("tdica").textContent=llm.ok||!FUN?DICAS[ESTILO]:"O Claude não está disponível agora.";}
-mostraEstilo();
-$("est").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;ESTILO=b.dataset.v;try{localStorage.setItem("rag-estilo",ESTILO);}catch(_){}mostraEstilo();});
 $("regen").addEventListener("click",()=>{if(estado.q)pesquisar(estado.q);});
-statusP.then(()=>{$("regen").disabled=!llm.ok;mostraEstilo();});
+statusP.then(()=>{$("regen").disabled=!llm.ok;if(FUN&&!llm.ok)$("tdica").textContent="O Claude não está disponível agora.";});
 $("gq").addEventListener("input",()=>{ED.q=$("gq").value;renderGer();});
 $("gdoc").addEventListener("change",()=>{ED.doc=$("gdoc").value;renderGer();});
 $("gano").addEventListener("change",()=>{ED.ano=$("gano").value;renderGer();});

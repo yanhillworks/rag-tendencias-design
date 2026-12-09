@@ -106,14 +106,11 @@ O plano gratuito pausa projetos que ficam uma semana sem atividade no banco. Uma
    - `SUPABASE_KEY` = a Publishable key
 3. Para testar, abra **Actions → Manter Supabase ativo → Run workflow**. Em menos de um minuto aparece um visto verde.
 
-## Estilo da resposta (no lugar da temperatura)
+## Estilo da resposta
 - O Claude Sonnet 5.5 não aceita o parâmetro de temperatura; a API devolve erro se ele for enviado.
-- No lugar dele, a tela de resultado tem o seletor **Estilo da resposta**, que muda as instruções do prompt:
-  - **Fiel aos trechos:** quase uma paráfrase do que os relatórios dizem.
-  - **Equilibrado:** resume com outras palavras e aponta relações claras entre os trechos.
-  - **Interpretativo:** conecta relatórios e anos e propõe leituras, sempre citando os trechos.
-- As instruções de cada estilo ficam em `ESTILOS`, no arquivo `supabase/functions/responder/index.ts`.
-- **Gerar de novo** refaz a resposta com o estilo escolhido.
+- As respostas usam sempre o estilo **fiel aos trechos**: ficam o mais perto possível do que os relatórios dizem, sem tirar conclusões que eles não afirmem.
+- A função `responder` também conhece os estilos `equilibrado` e `interpretativo`. As instruções de cada estilo ficam em `ESTILOS`, em `supabase/functions/responder/index.ts`. Para usar outro estilo, troque `const ESTILO="fiel"` em `docs/index.html`.
+- **Gerar de novo** refaz a resposta. Embaixo dele aparece quanto a resposta custou.
 - Para trocar o modelo, configure o segredo `CLAUDE_MODEL`, por exemplo `claude-opus-5-5`, e atualize os preços em `PRECO` no `docs/index.html`.
 
 ## Adicionar ou trocar relatórios

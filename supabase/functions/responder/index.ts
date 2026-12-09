@@ -9,7 +9,7 @@
 // Ações (POST com JSON):
 //   {acao:"status"}                                   -> {ok:true|false, modelo}
 //   {acao:"consultas", q}                             -> {consultas:[...]}
-//   {acao:"resposta", q, trechos:[{n,ano,origem,texto}], anos:[2026,...], estilo:"fiel"|"equilibrado"|"interpretativo"}
+//   {acao:"resposta", q, trechos:[{n,ano,origem,texto}], anos:[2026,...], estilo:"fiel"|"equilibrado"|"interpretativo" (padrão: fiel)}
 //                                                     -> {resumo, anos:{"2026": "...", ...}, uso:{entrada, saida}}
 // ---------- CORS e limite de pedidos (igual nas duas funções) ----------
 // Cabeçalhos CORS: o site no GitHub Pages chama estas funções de outro domínio.
@@ -129,7 +129,7 @@ Regras:
 - "resumo": de 3 a 5 frases sobre como o tema aparece e evolui ao longo dos anos, citando os trechos com o número entre colchetes, ex.: [3].
 - Cada ano: de 2 a 4 frases sobre o que os relatórios daquele ano dizem do tema, usando só os trechos daquele ano e citando [n].
 - Se os trechos de um ano não tratam do tema, escreva só: "Os relatórios de ANO não tratam deste tema." (troque ANO pelo ano).
-${ESTILOS[estilo] || ESTILOS.equilibrado}
+${ESTILOS[estilo] || ESTILOS.fiel}
 - Português do Brasil, sem títulos, sem markdown.`;
 }
 
@@ -154,7 +154,7 @@ Deno.serve(async (req) => {
     }
 
     if (corpo.acao === "resposta") {
-      const estilo = ["fiel", "equilibrado", "interpretativo"].includes(String(corpo.estilo)) ? String(corpo.estilo) : "equilibrado";
+      const estilo = ["fiel", "equilibrado", "interpretativo"].includes(String(corpo.estilo)) ? String(corpo.estilo) : "fiel";
       const anos = (Array.isArray(corpo.anos) ? corpo.anos : []).map(Number).filter((a) => a >= 2000 && a <= 2100).slice(0, 10);
       const trechos = (Array.isArray(corpo.trechos) ? corpo.trechos : []).slice(0, 40).map((t: Record<string, unknown>) => ({
         n: Number(t.n) || 0, ano: Number(t.ano) || 0, origem: texto(t.origem, 200).replace(/"/g, "'"), texto: texto(t.texto, 4000),
