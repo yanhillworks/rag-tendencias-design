@@ -1,72 +1,91 @@
-// Edge Function "responder": monta o prompt do RAG e pede a resposta ao Ollama que roda no seu computador.
+// Edge Function "responder": monta o prompt do RAG e pede a resposta ao Claude (API da Anthropic).
 //
 // Variáveis (supabase secrets set ...):
-//   OLLAMA_URL    endereço público do Ollama (o túnel do ngrok), ex.: https://exemplo.ngrok-free.app
-//   OLLAMA_MODEL  modelo baixado no Ollama (padrão: qwen2.5:7b)
-//   SITE_ORIGIN   opcional, ex.: https://seu-usuario.github.io
+//   ANTHROPIC_API_KEY    chave da API, criada em https://console.anthropic.com
+//   CLAUDE_MODEL         modelo que escreve a resposta (padrão: claude-sonnet-5-5)
+//   CLAUDE_MODEL_RAPIDO  modelo que reescreve a pergunta em consultas de busca (padrão: claude-haiku-5-5)
+//   SITE_ORIGIN          opcional, ex.: https://yanhillworks.github.io
 //
 // Ações (POST com JSON):
-//   {acao:"status"}                                   -> {ollama:true|false, modelo}
+//   {acao:"status"}                                   -> {ok:true|false, modelo}
 //   {acao:"consultas", q}                             -> {consultas:[...]}
-//   {acao:"resposta", q, trechos:[{n,ano,origem,texto}], anos:[2026,...], temperatura}
-//                                                     -> {resumo, anos:{"2026": "...", ...}}
+//   {acao:"resposta", q, trechos:[{n,ano,origem,texto}], anos:[2026,...], estilo:"fiel"|"equilibrado"|"interpretativo"}
+//                                                     -> {resumo, anos:{"2026": "...", ...}, uso:{entrada, saida}}
 import { cors, json, limitado } from "../_shared/cors.ts";
 
-const OLLAMA_URL = (Deno.env.get("OLLAMA_URL") || "").replace(/\/+$/, "");
-const MODELO = Deno.env.get("OLLAMA_MODEL") || "qwen2.5:7b";
+const CHAVE = Deno.env.get("ANTHROPIC_API_KEY") || "";
+const MODELO = Deno.env.get("CLAUDE_MODEL") || "claude-sonnet-5-5";
+const MODELO_RAPIDO = Deno.env.get("CLAUDE_MODEL_RAPIDO") || "claude-haiku-5-5";
 // O plano gratuito do Supabase encerra a função em 150 s; paramos antes para devolver um erro claro.
 const LIMITE_MS = 140_000;
-
-async function ollama(prompt: string, temperatura: number, maxTokens: number) {
-  if (!OLLAMA_URL) throw new Erro("ollama_nao_configurado", "A variável OLLAMA_URL não foi configurada no Supabase.");
-  const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), LIMITE_MS);
-  try {
-    const r = await fetch(`${OLLAMA_URL}/api/chat`, {
-      method: "POST",
-      signal: ctl.signal,
-      // o cabeçalho do ngrok evita a página de aviso que ele mostra para navegadores
-      headers: { "content-type": "application/json", "ngrok-skip-browser-warning": "1" },
-      body: JSON.stringify({
-        model: MODELO,
-        messages: [{ role: "user", content: prompt }],
-        stream: false,
-        format: "json",
-        options: { temperature: temperatura, num_ctx: 16384, num_predict: maxTokens },
-      }),
-    });
-    if (!r.ok) throw new Erro("ollama_erro", `O Ollama respondeu ${r.status}: ${(await r.text()).slice(0, 200)}`);
-    const d = await r.json();
-    const texto = d?.message?.content ?? "";
-    try {
-      return JSON.parse(texto);
-    } catch {
-      const m = texto.match(/\{[\s\S]*\}/);
-      if (m) return JSON.parse(m[0]);
-      throw new Erro("json_invalido", "O modelo não devolveu JSON válido.");
-    }
-  } catch (e) {
-    if (e instanceof Erro) throw e;
-    if ((e as Error).name === "AbortError") throw new Erro("demorou", "O Ollama demorou demais para responder. Tente um modelo menor.");
-    throw new Erro("ollama_offline", "Não consegui falar com o Ollama. O computador e o túnel estão ligados?");
-  } finally {
-    clearTimeout(t);
-  }
-}
+const API = Deno.env.get("ANTHROPIC_BASE_URL") || "https://api.anthropic.com";
 
 class Erro extends Error {
-  constructor(public codigo: string, mensagem: string) { super(mensagem); }
+  constructor(public codigo: string, mensagem: string, public status = 502) { super(mensagem); }
+}
+
+type Uso = { input_tokens?: number; output_tokens?: number };
+
+/** Chama a API Messages. `pensamento` é o campo thinking; se o modelo recusar, tenta de novo sem ele. */
+async function claude(modelo: string, prompt: string, maxTokens: number, effort: string, pensamento?: Record<string, unknown>) {
+  if (!CHAVE) throw new Erro("sem_chave", "A variável ANTHROPIC_API_KEY não foi configurada no Supabase.", 500);
+  const corpo: Record<string, unknown> = {
+    model: modelo,
+    max_tokens: maxTokens,
+    messages: [{ role: "user", content: prompt }],
+    output_config: { effort },
+  };
+  if (pensamento) corpo.thinking = pensamento;
+
+  for (let tentativa = 0; tentativa < 2; tentativa++) {
+    const r = await fetch(`${API}/v1/messages`, {
+      method: "POST",
+      signal: AbortSignal.timeout(LIMITE_MS),
+      headers: { "content-type": "application/json", "x-api-key": CHAVE, "anthropic-version": "2023-06-01" },
+      body: JSON.stringify(corpo),
+    }).catch((e) => {
+      if ((e as Error).name === "TimeoutError") throw new Erro("demorou", "O Claude demorou demais para responder. Tente de novo.");
+      throw new Erro("rede", "Não consegui falar com a API do Claude.");
+    });
+    if (r.ok) {
+      const d = await r.json();
+      const texto = (d.content || []).filter((b: { type: string }) => b.type === "text").map((b: { text: string }) => b.text).join("");
+      return { texto, uso: (d.usage || {}) as Uso, parou: d.stop_reason };
+    }
+    const erro = await r.json().catch(() => ({}));
+    const msg = String(erro?.error?.message || "");
+    // Se a configuração de pensamento não for aceita por este modelo, repete sem ela.
+    if (r.status === 400 && corpo.thinking && /thinking/i.test(msg) && tentativa === 0) { delete corpo.thinking; continue; }
+    if (r.status === 401) throw new Erro("chave_invalida", "A chave da API do Claude é inválida.", 500);
+    if (r.status === 429) throw new Erro("limite", "Muitas pesquisas seguidas no Claude. Espere um pouco e tente de novo.", 429);
+    if (r.status === 529 || r.status >= 500) throw new Erro("sobrecarga", "O Claude está sobrecarregado agora. Tente de novo em instantes.");
+    throw new Erro("api", `A API do Claude recusou o pedido (${r.status}): ${msg.slice(0, 200)}`);
+  }
+  throw new Erro("api", "A API do Claude recusou o pedido.");
+}
+
+function lerJson(texto: string) {
+  try { return JSON.parse(texto); } catch { /* segue */ }
+  const m = texto.match(/\{[\s\S]*\}/);
+  if (m) { try { return JSON.parse(m[0]); } catch { /* segue */ } }
+  throw new Erro("json_invalido", "O Claude não devolveu a resposta no formato esperado. Tente de novo.");
 }
 
 const texto = (v: unknown, max: number) => String(v ?? "").slice(0, max);
 
+const ESTILOS: Record<string, string> = {
+  fiel: "- Estilo FIEL: fique o mais perto possível do que os trechos dizem, quase parafraseando. Não tire conclusões que os trechos não afirmem com todas as letras.",
+  equilibrado: "- Estilo EQUILIBRADO: resuma com suas palavras e aponte relações claras entre os trechos, sem ir além do que eles sustentam.",
+  interpretativo: "- Estilo INTERPRETATIVO: conecte ideias entre relatórios e anos, destaque padrões, contrastes e mudanças de rumo, e proponha leituras do que isso significa para designers. Toda afirmação ainda precisa se apoiar em trechos citados.",
+};
+
 function promptConsultas(q: string) {
   return `Reescreva o tema abaixo como consultas de busca para relatórios de tendências de design (a maioria em inglês, alguns em português).
-Devolva só JSON: {"consultas":["...","...","..."]} com 3 consultas curtas: duas em inglês com sinônimos e termos visuais prováveis, uma em português.
+Devolva só JSON, sem nenhum outro texto: {"consultas":["...","...","..."]} com 3 consultas curtas: duas em inglês com sinônimos e termos visuais prováveis, uma em português.
 Tema: ${q}`;
 }
 
-function promptResposta(q: string, trechos: { n: number; ano: number; origem: string; texto: string }[], anos: number[]) {
+function promptResposta(q: string, trechos: { n: number; ano: number; origem: string; texto: string }[], anos: number[], estilo: string) {
   const blocos = trechos.map((t) => `<trecho n="${t.n}" ano="${t.ano}" origem="${t.origem}">\n${t.texto}\n</trecho>`).join("\n\n");
   const formato = `{"resumo":"...","anos":{${anos.map((a) => `"${a}":"..."`).join(",")}}}`;
   return `Você ajuda designers a entender como as tendências de design evoluíram entre ${Math.min(...anos)} e ${Math.max(...anos)}, usando SOMENTE os trechos de relatórios abaixo. Não use conhecimento próprio.
@@ -77,14 +96,15 @@ Tema pesquisado: ${q}
 ${blocos}
 </trechos>
 
-Devolva só JSON neste formato:
+Devolva só JSON, sem nenhum outro texto antes ou depois, neste formato:
 ${formato}
 
 Regras:
 - "resumo": de 3 a 5 frases sobre como o tema aparece e evolui ao longo dos anos, citando os trechos com o número entre colchetes, ex.: [3].
 - Cada ano: de 2 a 4 frases sobre o que os relatórios daquele ano dizem do tema, usando só os trechos daquele ano e citando [n].
 - Se os trechos de um ano não tratam do tema, escreva só: "Os relatórios de ANO não tratam deste tema." (troque ANO pelo ano).
-- Português do Brasil, objetivo, sem títulos, sem markdown.`;
+${ESTILOS[estilo] || ESTILOS.equilibrado}
+- Português do Brasil, sem títulos, sem markdown.`;
 }
 
 Deno.serve(async (req) => {
@@ -94,44 +114,38 @@ Deno.serve(async (req) => {
   try { corpo = await req.json(); } catch { return json({ erro: "JSON inválido" }, 400); }
 
   try {
-    if (corpo.acao === "status") {
-      if (!OLLAMA_URL) return json({ ollama: false, modelo: MODELO, motivo: "OLLAMA_URL não configurada" });
-      try {
-        const r = await fetch(`${OLLAMA_URL}/api/tags`, { headers: { "ngrok-skip-browser-warning": "1" }, signal: AbortSignal.timeout(8000) });
-        const d = r.ok ? await r.json() : null;
-        const tem = !!d?.models?.some((m: { name: string }) => m.name === MODELO || m.name === `${MODELO}:latest`);
-        return json({ ollama: r.ok, modelo: MODELO, modeloInstalado: tem });
-      } catch {
-        return json({ ollama: false, modelo: MODELO });
-      }
-    }
+    if (corpo.acao === "status") return json({ ok: !!CHAVE, modelo: MODELO });
 
-    if (limitado(req, 40, 10 * 60_000)) return json({ erro: "Muitas pesquisas seguidas. Espere alguns minutos.", codigo: "limite" }, 429);
+    if (limitado(req, 30, 10 * 60_000)) return json({ erro: "Muitas pesquisas seguidas. Espere alguns minutos.", codigo: "limite" }, 429);
     const q = texto(corpo.q, 200).trim();
     if (!q) return json({ erro: "Pergunta vazia." }, 400);
 
     if (corpo.acao === "consultas") {
-      const r = await ollama(promptConsultas(q), 0.2, 200);
-      const lista = Array.isArray(r?.consultas) ? r.consultas.filter((c: unknown) => typeof c === "string" && c.trim()).slice(0, 3) : [];
+      const r = await claude(MODELO_RAPIDO, promptConsultas(q), 400, "low", { type: "disabled" });
+      const d = lerJson(r.texto);
+      const lista = Array.isArray(d?.consultas) ? d.consultas.filter((c: unknown) => typeof c === "string" && c.trim()).slice(0, 3) : [];
       return json({ consultas: lista.map((c: string) => c.slice(0, 200)) });
     }
 
     if (corpo.acao === "resposta") {
-      const temp = Math.min(1.5, Math.max(0, Number(corpo.temperatura ?? 0.3) || 0));
+      const estilo = ["fiel", "equilibrado", "interpretativo"].includes(String(corpo.estilo)) ? String(corpo.estilo) : "equilibrado";
       const anos = (Array.isArray(corpo.anos) ? corpo.anos : []).map(Number).filter((a) => a >= 2000 && a <= 2100).slice(0, 10);
       const trechos = (Array.isArray(corpo.trechos) ? corpo.trechos : []).slice(0, 40).map((t: Record<string, unknown>) => ({
         n: Number(t.n) || 0, ano: Number(t.ano) || 0, origem: texto(t.origem, 200).replace(/"/g, "'"), texto: texto(t.texto, 4000),
       }));
       if (!anos.length || !trechos.length) return json({ erro: "Sem trechos para responder." }, 400);
-      const r = await ollama(promptResposta(q, trechos, anos), temp, 1400);
+      // "between_tools" = sem pensamento prévio (não há ferramentas), para responder mais rápido.
+      const r = await claude(MODELO, promptResposta(q, trechos, anos, estilo), 3000, "low", { type: "between_tools" });
+      const d = lerJson(r.texto);
       const anosOut: Record<string, string> = {};
-      for (const a of anos) anosOut[a] = texto(r?.anos?.[a] ?? r?.anos?.[String(a)], 4000);
-      return json({ resumo: texto(r?.resumo, 4000), anos: anosOut, modelo: MODELO, temperatura: temp });
+      for (const a of anos) anosOut[a] = texto(d?.anos?.[a] ?? d?.anos?.[String(a)], 4000);
+      return json({ resumo: texto(d?.resumo, 4000), anos: anosOut, modelo: MODELO, estilo,
+        uso: { entrada: r.uso.input_tokens || 0, saida: r.uso.output_tokens || 0 } });
     }
 
     return json({ erro: "ação desconhecida" }, 400);
   } catch (e) {
-    if (e instanceof Erro) return json({ erro: e.message, codigo: e.codigo }, 502);
+    if (e instanceof Erro) return json({ erro: e.message, codigo: e.codigo }, e.status);
     return json({ erro: "Erro inesperado." }, 500);
   }
 });
