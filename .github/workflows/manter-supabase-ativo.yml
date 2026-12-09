@@ -15,6 +15,11 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
         run: |
-          curl --fail --silent --show-error \
-            "$SUPABASE_URL/rest/v1/ping?select=id" \
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_KEY" ]; then
+            echo "Faltam os segredos SUPABASE_URL e/ou SUPABASE_KEY (confira os nomes exatos em Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          echo "Chave começa com: ${SUPABASE_KEY:0:15}..."
+          curl --fail-with-body --silent --show-error \
+            "${SUPABASE_URL%/}/rest/v1/ping?select=id" \
             -H "apikey: $SUPABASE_KEY"
