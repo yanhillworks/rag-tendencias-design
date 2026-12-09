@@ -407,8 +407,8 @@ function render(){
   if(modo==="carregando")corpo=`<p class="muted">Buscando nos relatórios…</p>`;
   else if(modo==="erro")corpo=`<p class="muted">${esc(estado.erro)}</p>`;
   else if(textos&&textos[aba]!=null)corpo=fmt(textos[aba]||"Sem texto para este período.");
-  else if(textos&&estado.gerando.has(aba))corpo=`<p class="muted">Escrevendo texto...</p>`;
   else if(textos&&estado.erros[aba])corpo=`<p class="muted">${esc(estado.erros[aba])} Clique na aba ${esc(aba)} para tentar de novo.</p>`;
+  else if(textos)corpo=`<p class="muted">Escrevendo texto...</p>`;
   else corpo=`<p class="muted">${aba==="Resumo"?(!FUN?"Configure o endereço das funções em config.js para gerar o resumo. Por enquanto, veja os trechos de cada ano.":"A escrita de textos não está disponível agora, então não há resumo. Veja nas abas de cada ano os trechos mais relevantes."):"Trechos mais relevantes de "+aba+" ao lado."}</p>`;
   $("txt").innerHTML=`<h2>${esc(aba)}</h2>${corpo}`;
   // fontes da aba
@@ -449,21 +449,34 @@ async function pesquisar(q){
   let n=0;ANOS.forEach(a=>por[a].forEach(i=>CH[i]._n=++n));
   estado.por=por;estado.modo="";
   if(!llm.ok){render();return;}
-  // A busca já foi feita para todos os anos. O texto é escrito por partes:
-  // o Resumo agora, e cada ano só quando a aba dele for aberta (o texto fica guardado).
+  // A busca já foi feita para todos os anos. O texto é escrito por partes, um de cada vez:
+  // primeiro o Resumo, depois 2026, 2025, 2024… em segundo plano. A aba aberta passa à frente na fila.
   estado.textos={};
-  gerar("Resumo");
+  render();fila(estado);
 }
 function abreAba(a){
   estado.aba=a;
-  if(estado.textos&&estado.textos[a]==null&&!estado.gerando.has(a))gerar(a);else render();
+  if(estado.textos&&estado.textos[a]==null&&!estado.gerando.has(a)){delete estado.erros[a];fila(estado);}
+  render();
+}
+// Próxima seção a escrever: a aba aberta, se ainda não tem texto; senão, a primeira na ordem das abas.
+function proxima(st){
+  const falta=s=>st.textos[s]==null&&!st.erros[s]&&!st.gerando.has(s);
+  return falta(st.aba)?st.aba:ABAS.find(falta);
+}
+// Escreve uma seção por vez, até acabar ou começar uma nova pesquisa. Uma seção com erro é pulada
+// (tenta de novo quando a aba é clicada), e a fila espera alguns segundos antes de seguir.
+async function fila(st){
+  if(st.fila)return;st.fila=true;
+  try{for(let sec;estado===st&&(sec=proxima(st));)if(!await gerar(sec))await espera(3000);}
+  finally{st.fila=false;}
 }
 async function gerar(sec){
   const st=estado;
-  if(!st.textos||st.textos[sec]!=null||st.gerando.has(sec))return;
+  if(!st.textos||st.textos[sec]!=null||st.gerando.has(sec))return true;
   const ano=sec==="Resumo"?null:+sec;
   const tr=trechos(st.por).filter(t=>ano===null||t.ano===ano);
-  if(!tr.length){st.textos[sec]=ano===null?"Nenhum trecho encontrado para este tema.":`Os relatórios de ${ano} não tratam deste tema.`;if(estado===st)render();return;}
+  if(!tr.length){st.textos[sec]=ano===null?"Nenhum trecho encontrado para este tema.":`Os relatórios de ${ano} não tratam deste tema.`;if(estado===st)render();return true;}
   st.gerando.add(sec);delete st.erros[sec];if(estado===st)render();
   try{
     const r=await chama("responder",{acao:"secao",q:st.q,secao:ano===null?"resumo":String(ano),anos:ANOS,estilo:ESTILO,trechos:tr});
@@ -479,6 +492,7 @@ async function gerar(sec){
   }
   st.gerando.delete(sec);
   if(estado===st)render();
+  return !st.erros[sec];
 }
 function somaUso(st,uso){
   if(!uso)return;

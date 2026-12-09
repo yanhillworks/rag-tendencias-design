@@ -206,7 +206,8 @@ Deno.serve(async (req) => {
   try {
     if (corpo.acao === "status") return json({ ok: !!CHAVE, modelo: MODELO });
 
-    if (limitado(req, 30, 10 * 60_000)) return json({ erro: "Muitas pesquisas seguidas. Espere alguns minutos.", codigo: "limite" }, 429);
+    // Cada pesquisa faz até 8 chamadas (consultas + Resumo + 6 anos).
+    if (limitado(req, 120, 10 * 60_000)) return json({ erro: "Muitas pesquisas seguidas. Espere alguns minutos.", codigo: "limite" }, 429);
     const q = texto(corpo.q, 200).trim();
     if (!q) return json({ erro: "Pergunta vazia." }, 400);
 
