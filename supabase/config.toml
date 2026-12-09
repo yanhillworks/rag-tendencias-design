@@ -5,3 +5,6 @@ verify_jwt = false
 
 [functions.chunks]
 verify_jwt = false
+
+[functions.embeddings]
+verify_jwt = false

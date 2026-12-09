@@ -72,6 +72,10 @@ button,input{font:inherit;color:inherit}
 .sw button[aria-selected=true]{background:var(--inv);color:#fff}
 .sw button:first-child{flex:0 0 auto}
 .sw button[aria-selected=true]::after,.sw button:has(+ [aria-selected=true])::after{display:none}
+.modo{display:flex;border:1px solid var(--inv);border-radius:102px;padding:2px}
+.temp .modo button{border:0;background:none;border-radius:102px;padding:0 14px;height:34px;font-size:15px;cursor:pointer;color:var(--sec);white-space:nowrap}
+.temp .modo button[aria-checked=true]{background:var(--inv);color:#fff}
+@media(max-width:600px){.modo{flex:1 1 100%}.temp .modo button{flex:1;padding:0 6px;font-size:14px}}
 .temp{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;font-size:16px;max-width:744px}
 .temp button{height:40px;padding:0 16px;border:1px solid var(--inv);border-radius:102px;background:#fff;cursor:pointer;font-size:16px}
 .temp button:disabled{opacity:.35;cursor:default}
@@ -110,6 +114,8 @@ button,input{font:inherit;color:inherit}
     </form>
     <div class="sw" id="sw" role="tablist" aria-label="Período"></div>
     <div class="temp" id="temp">
+      <span id="modol">Busca</span>
+      <div class="modo" id="modo" role="radiogroup" aria-labelledby="modol"></div>
       <span class="tdica" id="tdica"></span>
     </div>
     <article class="txt" id="txt" role="tabpanel"></article>
@@ -125,6 +131,9 @@ button,input{font:inherit;color:inherit}
 .ger{padding:96px 120px 96px;display:flex;flex-direction:column;gap:48px;max-width:1720px}
 .ger h1{margin:0;font-weight:600;font-size:clamp(30px,3vw,44px);line-height:1.1}
 .ger h2{margin:0 0 16px;font-weight:600;font-size:24px}
+.emb{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:16px;font-size:16px;color:var(--sec)}
+.emb button{height:40px;padding:0 18px;border-radius:102px;border:1px solid var(--inv);background:#fff;cursor:pointer;font-size:16px;color:var(--ink)}
+.emb button:disabled{opacity:.35;cursor:default}
 .gsub{margin:10px 0 0;color:var(--sec);font-size:18px}
 .passos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px;margin:0;padding:0;list-style:none}
 .passos li{border-top:1px solid var(--inv);padding-top:14px;font-size:17px;line-height:1.5}
@@ -191,6 +200,7 @@ button,input{font:inherit;color:inherit}
   <header>
     <h1>Chunks dos relatórios</h1>
     <p class="gsub" id="gsub">Carregando…</p>
+    <div class="emb"><button type="button" id="bEmb">Atualizar embeddings</button><span id="embSt" role="status">Embeddings: verificando…</span></div>
   </header>
   <section aria-labelledby="h-como">
     <h2 id="h-como">Como os relatórios viraram chunks</h2>
@@ -323,10 +333,35 @@ function bm25(q,idx){
     for(const i of idx){const d=TOK[i],tf=d.tf.get(t);if(tf)sc.set(i,(sc.get(i)||0)+idf*tf*2.5/(tf+1.5*(.25+.75*d.len/AVG)));}}
   return [...sc.keys()].sort((a,b)=>sc.get(b)-sc.get(a)).slice(0,25);
 }
-function buscarAno(consultas,ano){
-  const idx=CH.map((c,i)=>c.a===ano&&!c.del?i:-1).filter(i=>i>=0),rrf=new Map();
-  consultas.forEach(q=>bm25(q,idx).forEach((i,p)=>rrf.set(i,(rrf.get(i)||0)+1/(61+p))));
-  return [...rrf.keys()].sort((a,b)=>rrf.get(b)-rrf.get(a)).slice(0,POR_ANO);
+/* Junta listas ordenadas por RRF: cada item ganha 1/(61 + posição) em cada lista em que aparece. */
+function rrf(listas,max){const m=new Map();listas.forEach(l=>l.forEach((i,p)=>m.set(i,(m.get(i)||0)+1/(61+p))));return [...m.keys()].sort((a,b)=>m.get(b)-m.get(a)).slice(0,max);}
+/* Busca por palavras (BM25) num ano: a lista completa, já combinada entre as consultas. */
+function bm25Ano(consultas,ano){
+  const idx=CH.map((c,i)=>c.a===ano&&!c.del?i:-1).filter(i=>i>=0);
+  return rrf(consultas.map(q=>bm25(q,idx)),25);
+}
+/* Busca por significado: a função "embeddings" devolve os ids mais parecidos por ano. */
+async function vetorAnos(consultas){
+  if(!FUN)throw new Error("configure o endereço das funções em config.js");
+  const r=await chama("embeddings",{acao:"buscar",consultas,anos:ANOS,n:25});
+  const pos=new Map(CH.map((c,i)=>[c.id,i])),out={};
+  for(const a of ANOS)out[a]=((r.porAno||{})[a]||[]).map(id=>pos.get(id)).filter(i=>i!==undefined&&!CH[i].del);
+  if(!ANOS.some(a=>out[a].length))throw new Error("Ainda não há embeddings: na tela Chunks, clique em Atualizar embeddings.");
+  return out;
+}
+const MODOS=[["palavras","Palavras"],["significado","Significado"],["hibrida","Híbrida"]];
+let MODO="hibrida";try{const m=localStorage.getItem("rag-modo");if(MODOS.some(x=>x[0]===m))MODO=m;}catch(_){}
+async function buscarTudo(cs){
+  const bm={};ANOS.forEach(a=>bm[a]=bm25Ano(cs,a));
+  let modo=MODO,aviso="";
+  if(modo!=="palavras"){
+    try{const vt=await vetorAnos(cs);const por={};
+      ANOS.forEach(a=>por[a]=modo==="significado"?vt[a].slice(0,POR_ANO):rrf([bm[a],vt[a]],POR_ANO));
+      return {por,modo,aviso};}
+    catch(e){aviso=`Busca por significado indisponível (${e.message}). Usei a busca por palavras.`;modo="palavras";}
+  }
+  const por={};ANOS.forEach(a=>por[a]=bm[a].slice(0,POR_ANO));
+  return {por,modo,aviso};
 }
 const GLOSS={otimismo:"optimism optimistic",alegria:"joy joyful playful",futurismo:"futurism futuristic future",comunidade:"community communities",redes:"social networks",sociais:"social media tiktok instagram",diversidade:"diversity diverse",inclusao:"inclusion inclusive",artesanal:"craft crafted",feito:"handmade",mao:"handmade hand-drawn handcrafted",confianca:"trust",privacidade:"privacy data",identidade:"identity",visual:"visual logo",pandemia:"pandemic covid",isolamento:"lockdown isolation",musica:"music",som:"sound audio",moda:"fashion",games:"games gaming",mundos:"worlds",virtuais:"virtual metaverse",geracao:"generation gen",carreira:"career careers job",designer:"designers",cor:"color colour",azul:"blue",tipografia:"typography type font",inteligencia:"intelligence ai",artificial:"artificial generative",nostalgia:"nostalgia nostalgic",retro:"retro vintage",imersao:"immersive",autenticidade:"authenticity authentic real",humor:"humor fun playful",sustentabilidade:"sustainability sustainable eco",texturas:"textures texture",tateis:"tactile touch",colaboracao:"collaboration collaborate",verde:"green",vermelho:"red",amarelo:"yellow",rosa:"pink",cores:"colors colours",ilustracao:"illustration",fotografia:"photography photo",movimento:"motion movement",marca:"brand branding",natureza:"nature natural organic",vibrantes:"vibrant bold bright saturated",surrealismo:"surreal surrealism dreamlike",bem:"wellbeing",estar:"wellness calm",animacao:"animation",minimalismo:"minimal minimalism simplicity",experiencias:"experiences",sensoriais:"sensory senses",cultura:"culture",local:"local heritage",ferramentas:"tools software"};
 
@@ -405,7 +440,11 @@ async function pesquisar(q){
   await Promise.race([statusP,new Promise(r=>setTimeout(r,9000))]);
   const cs=await consultas(q);
   if(estado.q!==q)return;
-  const por={};ANOS.forEach(a=>por[a]=buscarAno(cs,a));
+  const busca=await buscarTudo(cs);
+  if(estado.q!==q)return;
+  const por=busca.por;
+  const NOME_MODO={palavras:"palavras (BM25)",significado:"significado (embeddings)",hibrida:"híbrida (palavras + embeddings)"};
+  $("tdica").textContent=(busca.aviso?busca.aviso+" ":"")+`Busca: ${NOME_MODO[busca.modo]}.`;
   let n=0;ANOS.forEach(a=>por[a].forEach(i=>CH[i]._n=++n));
   estado.por=por;
   if(!llm.ok){estado.modo="";render();return;}
@@ -413,7 +452,7 @@ async function pesquisar(q){
   try{
     const r=await chama("responder",{acao:"resposta",q,anos:ANOS,estilo:ESTILO,trechos:trechos(por)});
     if(r.uso){const custo=(r.uso.entrada*PRECO.entrada+r.uso.saida*PRECO.saida)/1e6;
-      $("tdica").textContent=`Esta resposta usou ${r.uso.entrada.toLocaleString("pt-BR")} tokens de entrada e ${r.uso.saida.toLocaleString("pt-BR")} de saída (cerca de US$ ${custo.toLocaleString("pt-BR",{minimumFractionDigits:3,maximumFractionDigits:3})}).`;}
+      $("tdica").textContent=(busca.aviso?busca.aviso+" ":"")+`Busca: ${NOME_MODO[busca.modo]}. Esta resposta usou ${r.uso.entrada.toLocaleString("pt-BR")} tokens de entrada e ${r.uso.saida.toLocaleString("pt-BR")} de saída (cerca de US$ ${custo.toLocaleString("pt-BR",{minimumFractionDigits:3,maximumFractionDigits:3})}).`;}
     if(estado.q!==q)return;
     estado.textos={resumo:String(r&&r.resumo||""),anos:(r&&r.anos)||{}};estado.modo="";
   }catch(e){
@@ -605,7 +644,8 @@ let ultAviso={id:"",m:"",erro:false};
 function aviso(m,erro){ultAviso={id:ED.sel,m,erro:!!erro};const e=$("dest");if(e){e.textContent=m;e.classList.toggle("erro",!!erro);}}
 async function grava(ops,ok){
   if(gravando)return;gravando=true;aviso("Salvando no GitHub…");
-  try{const d=await chama("chunks",{ops});aplica(d.edicoes);renderGer(true);aviso(ok+" O site publicado se atualiza em cerca de 1 minuto.");}
+  try{const d=await chama("chunks",{ops});aplica(d.edicoes);renderGer(true);
+    embSincroniza(new Set(ops.map(o=>o.id).concat(ops.map(o=>o.dados&&o.dados.base).filter(Boolean))),false).then(()=>{if(!$("ger").hidden)embStatus();});aviso(ok+" O site publicado se atualiza em cerca de 1 minuto.");}
   catch(e){aviso("Não foi possível salvar: "+(e.message||"erro")+".",true);}
   gravando=false;
 }
@@ -641,6 +681,42 @@ function original(){const c=atual();if(!c||c.novo)return;grava([{tipo:"del",id:c
 function seleciona(id,rolar){ED.sel=id;ultAviso={id:"",m:"",erro:false};const k=ED.lista.findIndex(i=>CH[i].id===id);if(k>=0)ED.pag=Math.floor(k/POR_PAG);renderGer(true);
   if(rolar)$("det").scrollIntoView({block:"nearest",behavior:"smooth"});}
 
+/* ---------- embeddings (pgvector no Supabase) ---------- */
+// Impressão digital do texto: quando o chunk é editado, ela muda e o embedding é refeito.
+const hashTxt=s=>{let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return (h>>>0).toString(16);};
+const textoEmb=c=>(c.s?c.s+". ":"")+c.x;
+let embIdx=null,embOcupado=false;
+async function embStatus(){
+  if(!FUN){$("embSt").textContent="Embeddings: configure config.js.";$("bEmb").disabled=true;return;}
+  try{const r=await chama("embeddings",{acao:"status"});embIdx=new Map(r.indexados);}
+  catch(e){embIdx=null;$("embSt").textContent="Embeddings: "+e.message;return;}
+  const vivos=CH.filter(c=>!c.del),ok=vivos.filter(c=>embIdx.get(c.id)===hashTxt(textoEmb(c))).length;
+  $("embSt").textContent=`Embeddings: ${ok.toLocaleString("pt-BR")} de ${vivos.length.toLocaleString("pt-BR")} chunks atualizados.`;
+}
+async function embSincroniza(ids,mostrar){
+  if(embOcupado||!FUN)return;embOcupado=true;$("bEmb").disabled=true;
+  try{
+    if(!embIdx||mostrar)await embStatus();
+    if(!embIdx)return;
+    const alvo=ids?CH.filter(c=>ids.has(c.id)||ids.has(c.base)):CH;
+    const faltam=alvo.filter(c=>!c.del&&embIdx.get(c.id)!==hashTxt(textoEmb(c)));
+    const vivos=new Set(CH.filter(c=>!c.del).map(c=>c.id));
+    const sobram=[...embIdx.keys()].filter(id=>!vivos.has(id)&&(!ids||ids.has(id)));
+    if(sobram.length){await chama("embeddings",{acao:"remover",ids:sobram});sobram.forEach(id=>embIdx.delete(id));}
+    let lote=8,erros=0,feitos=0;
+    while(faltam.length&&erros<4){
+      const parte=faltam.slice(0,lote);
+      try{
+        await chama("embeddings",{acao:"indexar",itens:parte.map(c=>({id:c.id,ano:c.a,hash:hashTxt(textoEmb(c)),texto:textoEmb(c)}))});
+        parte.forEach(c=>embIdx.set(c.id,hashTxt(textoEmb(c))));faltam.splice(0,parte.length);feitos+=parte.length;erros=0;
+        if(mostrar)$("embSt").textContent=`Gerando embeddings… ${feitos.toLocaleString("pt-BR")} feitos, faltam ${faltam.length.toLocaleString("pt-BR")}.`;
+      }catch(e){erros++;lote=Math.max(1,lote>>1);if(mostrar)$("embSt").textContent=`Erro (${e.message}). Tentando com lotes menores…`;await new Promise(r=>setTimeout(r,1500));}
+    }
+    if(mostrar||!faltam.length)await embStatus();
+    if(faltam.length&&mostrar)$("embSt").textContent+=" Algumas falharam: clique de novo para continuar.";
+  }finally{embOcupado=false;$("bEmb").disabled=false;}
+}
+
 /* ---------- eventos ---------- */
 const chip=s=>`<button type="button" class="chip">${esc(s)}</button>`;
 $("chips").innerHTML=Array.from({length:Math.ceil(SUGESTOES.length/5)},(_,k)=>`<div class="row">${SUGESTOES.slice(k*5,k*5+5).map(chip).join("")}</div>`).join("");
@@ -658,7 +734,11 @@ $("lista").addEventListener("click",e=>{
   const t=e.target.closest(".thumb");if(t){abrir(+t.dataset.i);return;}
   const v=e.target.closest(".ver");if(v){const p=v.nextElementSibling;p.hidden=!p.hidden;v.setAttribute("aria-expanded",String(!p.hidden));v.textContent=p.hidden?"Ver trecho":"Ocultar trecho";}
 });
-$("navc").addEventListener("click",abrirGer);
+$("navc").addEventListener("click",()=>{abrirGer();pronto.then(()=>embStatus());});
+$("bEmb").addEventListener("click",()=>embSincroniza(null,true));
+function mostraModo(){$("modo").innerHTML=MODOS.map(([v,t])=>`<button type="button" role="radio" aria-checked="${v===MODO}" data-v="${v}">${t}</button>`).join("");}
+mostraModo();
+$("modo").addEventListener("click",e=>{const b=e.target.closest("button");if(!b||b.dataset.v===MODO)return;MODO=b.dataset.v;try{localStorage.setItem("rag-modo",MODO);}catch(_){}mostraModo();if(estado.q)pesquisar(estado.q);});
 statusP.then(()=>{if(FUN&&!llm.ok)$("tdica").textContent="O Claude não está disponível agora.";});
 $("gq").addEventListener("input",()=>{ED.q=$("gq").value;renderGer();});
 $("gdoc").addEventListener("change",()=>{ED.doc=$("gdoc").value;renderGer();});

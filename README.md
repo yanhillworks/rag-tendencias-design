@@ -19,7 +19,10 @@ Navegador (GitHub Pages)                Supabase Edge Functions
 │  · mostra trechos e PDFs │ ◀──────── │                      │
 │  · tela de chunks        │           ├──────────────────────┤
 │                          │ ────────▶ │ chunks               │ ──▶ GitHub API: commit em
-└──────────────────────────┘           │  lê/grava edições    │     docs/edicoes.json
+│                          │           │  lê/grava edições    │     docs/edicoes.json
+│                          │           ├──────────────────────┤
+│                          │ ────────▶ │ embeddings           │ ──▶ gte-small + pgvector
+└──────────────────────────┘           │  busca por significado│     (banco do Supabase)
                                        └──────────────────────┘
 ```
 
@@ -105,6 +108,22 @@ O plano gratuito pausa projetos que ficam uma semana sem atividade no banco. Uma
    - `SUPABASE_URL` = `https://SEU-PROJECT-REF.supabase.co`
    - `SUPABASE_KEY` = a Publishable key
 3. Para testar, abra **Actions → Manter Supabase ativo → Run workflow**. Em menos de um minuto aparece um visto verde.
+
+## Busca por significado (embeddings com pgvector)
+Além da busca por palavras (BM25), o site pode buscar por significado. Na tela de resultado, o seletor **Busca** tem três opções:
+- **Palavras:** BM25, a busca original, que acha os chunks com as mesmas palavras da pergunta.
+- **Significado:** embeddings, que acham chunks com sentido parecido mesmo sem as mesmas palavras.
+- **Híbrida:** junta as duas listas por RRF. É a opção padrão.
+
+Os embeddings são gerados pelo modelo **gte-small**, que roda dentro do Supabase (grátis, sem conta nova), e ficam numa tabela com **pgvector**. O gte-small foi treinado em inglês; como a pergunta também é reescrita em consultas em inglês, isso funciona bem para os relatórios, que são quase todos em inglês.
+
+### Ligar a busca por significado (uma vez)
+1. No Supabase, abra **SQL Editor**, cole o conteúdo de [`supabase/embeddings.sql`](supabase/embeddings.sql) e clique em **Run**.
+2. Em **Edge Functions → Functions → Deploy a new function → Via Editor**, cole o conteúdo de [`supabase/functions/embeddings/index.ts`](supabase/functions/embeddings/index.ts), dê o nome **`embeddings`** e clique em **Deploy**. Não precisa de segredos novos.
+3. Abra a função `embeddings`, vá em **Details** e desligue **Verify JWT**.
+4. No site, abra **Chunks** e clique em **Atualizar embeddings**. Os 1.243 chunks são processados em lotes, o que leva alguns minutos. Deixe a página aberta até aparecer "1.243 de 1.243 chunks atualizados".
+
+Depois disso, os embeddings se mantêm sozinhos: quando alguém salva, divide, junta ou exclui um chunk, o site refaz o embedding daquele chunk. Se você regenerar o `dados.json`, clique de novo em **Atualizar embeddings**; só os chunks que mudaram são refeitos.
 
 ## Regras de escrita das respostas
 - O jeito de escrever as respostas (subtítulo no Resumo, intertítulos por subtema em cada ano, blocos de dados, parágrafos curtos) fica em [`docs/regras-resposta.md`](docs/regras-resposta.md).
